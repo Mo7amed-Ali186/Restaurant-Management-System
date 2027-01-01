@@ -1,54 +1,71 @@
-## Restaurant Management System
-The **Restaurant Management System** is a comprehensive solution designed to streamline and optimize the management of various aspects of a restaurant's operations. This system leverages modern technologies to provide an efficient and user-friendly platform for managing orders, inventory, reservations, and generating detailed reports.
+# Restaurant Management API
 
-### Features
+A Node.js and Express API for booking restaurant tables, placing orders against reservations, tracking inventory and exporting operations data to Excel. MongoDB stores the records; Mongoose references connect reservations, tables, users and menu items.
 
-- **Order Management**: Efficiently handle customer orders with automatic total price calculation and status tracking. Supports itemized order details and integration with the menu database.
-- **Inventory Management**: Track inventory levels, update stock quantities, and manage unit measurements. Generate inventory reports to monitor stock status and usage trends.
-- **Reservation Management**: Simplify the reservation process with user-friendly interfaces for booking tables, tracking reservation statuses, and managing time slots.
-- **Report Generation**: Automatically generate detailed reports for sales, inventory, and reservations. Reports are exported in Excel format for easy analysis and record-keeping.
+## From reservation to sales report
 
-### Technologies Used
+1. **Reserve a table.** The [reservation controller](src/modules/reservation/controller/reservation.controller.js) checks for overlapping bookings for the same table before creating a reservation for the signed-in user.
+2. **Price an order.** The [order controller](src/modules/Order/controller/Order.controller.js) resolves the reservation’s table, looks up each menu item and calculates the total as the sum of its stored price times the requested quantity. It links the pending order to the reservation and table.
+3. **Export the records.** The [report generator](src/modules/reports/controller/report.controller.js) turns order, inventory or reservation records into an ExcelJS workbook. For sales, it resolves menu names, quantities and table numbers before writing the rows.
 
-- **Backend**: Node.js, Express.js
-- **Database**: MongoDB
-- **Validation**: Joi
-- **Excel Export**: ExcelJS
-- **Error Handling**: Custom utility function (`asyncHandler`)
+## Run locally
 
-### Installation
+You need Node.js with npm, a running MongoDB instance and write access to the project directory for report generation. The repository does not pin a Node.js version.
 
-1. **Clone the repository**:
-    ```bash
-    git clone https://github.com/yourusername/restaurant-management-system.git
-    cd restaurant-management-system
-    ```
+```sh
+git clone https://github.com/Mo7amed-Ali186/Restaurant-Management-System.git
+cd Restaurant-Management-System
+npm ci
+```
 
-2. **Install dependencies**:
-    ```bash
-    npm install
-    ```
+Create a `config` directory and save the following as **`config/.env`**. Start with a local development database; generate your own JWT signing secret. The server reads this file relative to the project root.
 
-3. **Set up environment variables**:
-    Create a `.env` file in the root directory and add your configuration details (e.g., database connection string).
+```dotenv
+PORT=3000
+URI=mongodb://127.0.0.1:27017/restaurant_dev
+TOKEN_SIGNATURE=<your-random-local-signing-secret>
+BEARER_KEY="Bearer "
+SALT_ROUND=12
+```
 
-4. **Run the application**:
-    ```bash
-    npm start
-    ```
-    
-### Usage
+`SALT_ROUND` is the bcrypt cost. With the quoted prefix above, protected requests use `Authorization: Bearer <access-token>`. For local debugging only, the optional `MOOD=DEV` enables additional error details.
 
-1. **Order Management**: Easily create, update, and track orders through the API.
-2. **Inventory Management**: Maintain accurate inventory records and update stock levels as needed.
-3. **Reservation Management**: Handle table reservations efficiently, ensuring optimal table usage.
-4. **Report Generation**: Generate detailed reports for sales, inventory, and reservations, aiding in business analysis and decision-making.
+```sh
+npm start
+```
 
-### Contributions
+With these settings, the API listens at `http://localhost:3000`. Confirm that the database connection succeeds as well as the HTTP listener starting.
 
-Contributions are welcome! Please fork the repository and submit pull requests for any enhancements or bug fixes.
+## Selected endpoints
 
-### License
+Paths below include their [router mount points](src/bootstrap.js). Login takes `emailOrMobileNumber` and `password`; use the returned `token` in the authorization header.
 
-This project is licensed under the MIT License.
+| Method and path | Route role | Purpose |
+| --- | --- | --- |
+| `POST /auth/signUp`, `POST /auth/logIn` | Public | Create an account or start a session |
+| `POST /table/createTable`, `POST /menu/createMenu` | Admin | Set up dining tables and menu items |
+| `GET /menu/getAMI` | User or Admin | List menu items |
+| `POST /reservation/createReservation` | User | Book a table for a start and end time |
+| `POST /order/createOrder` | User | Create an order using a reservation and menu-item quantities |
+| `POST /inventory/createInventory` | Admin | Record inventory stock |
+| `POST /report/sales`, `/report/inventory`, `/report/reservation` | Admin | Generate the selected workbook |
 
+**Example: generate a sales workbook.** With a local admin account’s access token in `TOKEN`, run:
+
+```sh
+curl -X POST http://localhost:3000/report/sales \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"startDate":"2026-01-01","endDate":"2026-02-01"}'
+```
+
+Both date filters are optional. Sales and reservation reports filter on creation time; inventory reports use last update time. The response is JSON containing a message and the server’s **file path**, not a download. Workbooks are written under `Report/Sales/`, `Report/Inventory/` or `Report/Reservation/`.
+
+## Code map
+
+- [`server.js`](server.js) and [`src/bootstrap.js`](src/bootstrap.js): configuration, startup, database connection and routing.
+- [`DB/models/`](DB/models): Mongoose schemas for orders, tables, menu items, inventory, reservations and users.
+- [`src/modules/`](src/modules): feature routers, Joi request schemas, endpoint role definitions and controllers.
+- [`src/middleware/`](src/middleware): authorization and request validation.
+
+**Project status:** Treat this as a local development project, not a production deployment guide. The [package scripts](package.json) include a placeholder `test` command; there is no automated test suite in this repository.
